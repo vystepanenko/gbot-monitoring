@@ -1,0 +1,40 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: gbot
+  namespace: gbot
+spec:
+  interval: 1m
+  url: https://github.com/vystepanenko/gBot
+  ref:
+    branch: develop
+    # Pinned, so that later changes in gBot do not change this stack
+    commit: bb49ffe1a407428dbff733bbfc23001607d3ec83
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: gbot
+  namespace: gbot
+spec:
+  interval: 10m
+  timeout: 5m
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  chart:
+    spec:
+      chart: ./helm
+      # CI changes the image tag in values.yaml without a new chart version
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: gbot
+  values:
+    otel:
+      endpoint: http://otel-collector.monitoring:4317

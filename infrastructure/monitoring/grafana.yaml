@@ -1,0 +1,92 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  interval: 1h
+  timeout: 10m
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  chart:
+    spec:
+      chart: grafana
+      version: 15.0.0
+      sourceRef:
+        kind: HelmRepository
+        name: grafana-community
+  values:
+    podAnnotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "3000"
+    testFramework:
+      enabled: false
+    # The default ClusterRole can read every Secret in the cluster
+    rbac:
+      namespaced: true
+    grafana.ini:
+      analytics:
+        check_for_updates: false
+        reporting_enabled: false
+      dashboards:
+        default_home_dashboard_path: /tmp/dashboards/gbot.json
+      auth.anonymous:
+        enabled: true
+        # Viewer has no Explore, where the trace and log links open
+        org_role: Editor
+    sidecar:
+      dashboards:
+        enabled: true
+        resource: configmap
+        label: grafana_dashboard
+        labelValue: "1"
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        datasources:
+          - name: Prometheus
+            type: prometheus
+            uid: prometheus
+            access: proxy
+            url: http://prometheus-server.monitoring.svc
+            isDefault: true
+            jsonData:
+              timeInterval: 15s
+              exemplarTraceIdDestinations:
+                - name: trace_id
+                  datasourceUid: tempo
+          - name: Loki
+            type: loki
+            uid: loki
+            access: proxy
+            url: http://loki.monitoring.svc:3100
+            jsonData:
+              derivedFields:
+                - name: trace_id
+                  matcherType: label
+                  matcherRegex: trace_id
+                  url: '$${__value.raw}'
+                  datasourceUid: tempo
+                  urlDisplayLabel: View trace
+          - name: Tempo
+            type: tempo
+            uid: tempo
+            access: proxy
+            url: http://tempo.monitoring.svc:3200
+            jsonData:
+              tracesToLogsV2:
+                datasourceUid: loki
+                spanStartTimeShift: -5m
+                spanEndTimeShift: 5m
+                filterByTraceID: false
+                filterBySpanID: false
+                customQuery: true
+                query: '{service_name="$${__span.tags["service.name"]}"} | trace_id="$${__trace.traceId}"'
+              nodeGraph:
+                enabled: false

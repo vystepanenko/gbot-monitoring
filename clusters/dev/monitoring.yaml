@@ -1,0 +1,23 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: monitoring
+  namespace: flux-system
+spec:
+  # The OpenTelemetryCollector needs the operator's CRD and webhook
+  dependsOn:
+    - name: controllers
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  path: ./infrastructure/monitoring
+  prune: true
+  wait: true
+  # Ready on the collector only means that the operator has reconciled it, not that its pod runs
+  healthCheckExprs:
+    - apiVersion: opentelemetry.io/v1beta1
+      kind: OpenTelemetryCollector
+      current: has(status.scale) && status.scale.statusReplicas == '1/1'
+  sourceRef:
+    kind: GitRepository
+    name: flux-system

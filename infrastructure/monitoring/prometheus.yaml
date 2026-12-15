@@ -1,0 +1,54 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  interval: 1h
+  timeout: 10m
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  chart:
+    spec:
+      chart: prometheus
+      version: 31.3.0
+      sourceRef:
+        kind: HelmRepository
+        name: prometheus-community
+  values:
+    alertmanager:
+      enabled: false
+    prometheus-pushgateway:
+      enabled: false
+    server:
+      retention: 1d
+      persistentVolume:
+        enabled: false
+      extraFlags:
+        # Chart default, needed by the config reloader
+        - web.enable-lifecycle
+        - enable-feature=exemplar-storage
+      global:
+        scrape_interval: 15s
+        evaluation_interval: 15s
+    scrapeConfigs:
+      otel-collector:
+        # Keep job="gbot" that the collector sets from service.name
+        honor_labels: true
+        static_configs:
+          - targets:
+              - otel-collector.monitoring.svc:8889
+      prometheus-pushgateway:
+        enabled: false
+      kubernetes-services:
+        enabled: false
+      kubernetes-service-endpoints-slow:
+        enabled: false
+      kubernetes-pods-slow:
+        enabled: false

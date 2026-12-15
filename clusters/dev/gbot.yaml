@@ -1,0 +1,17 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: gbot
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: monitoring
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  path: ./apps/gbot
+  prune: true
+  wait: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system

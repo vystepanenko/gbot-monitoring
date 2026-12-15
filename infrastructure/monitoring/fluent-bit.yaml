@@ -1,0 +1,96 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: fluent-bit
+  namespace: monitoring
+spec:
+  interval: 1h
+  timeout: 10m
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  chart:
+    spec:
+      chart: fluent-bit
+      version: 0.59.0
+      sourceRef:
+        kind: HelmRepository
+        name: fluent
+  values:
+    # Run on the control plane node too
+    tolerations:
+      - operator: Exists
+        effect: NoSchedule
+    env:
+      - name: NODE_NAME
+        valueFrom:
+          fieldRef:
+            fieldPath: spec.nodeName
+    podAnnotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "2020"
+      prometheus.io/path: /api/v2/metrics/prometheus
+    # kind nodes keep the journal in memory, the chart mounts only /var/log
+    extraVolumes:
+      - name: journal
+        hostPath:
+          path: /run/log/journal
+    extraVolumeMounts:
+      - name: journal
+        mountPath: /run/log/journal
+        readOnly: true
+    config:
+      # The DB files keep the read position: without them a restart sends old records again
+      inputs: |
+        [INPUT]
+            Name tail
+            Tag kube.*
+            Path /var/log/containers/*.log
+            multiline.parser docker, cri
+            DB /var/log/flb-containers.db
+            Refresh_Interval 5
+            Read_from_Head On
+            Mem_Buf_Limit 5MB
+            Skip_Long_Lines On
+
+        [INPUT]
+            Name systemd
+            Tag host.*
+            Path /run/log/journal
+            Systemd_Filter _SYSTEMD_UNIT=kubelet.service
+            Systemd_Filter _SYSTEMD_UNIT=containerd.service
+            DB /var/log/flb-journal.db
+            Read_From_Tail Off
+            Lowercase On
+            Strip_Underscores On
+      # Keep_Log leaves the original line for the log body, Merge_Log adds its JSON fields (trace_id)
+      filters: |
+        [FILTER]
+            Name kubernetes
+            Match kube.*
+            Merge_Log On
+            Keep_Log On
+            Annotations Off
+            Buffer_Size 0
+
+        [FILTER]
+            Name modify
+            Match host.*
+            Add node_name ${NODE_NAME}
+      # log_level: at info the output logs every flush, and Fluent Bit would collect these lines too
+      outputs: |
+        [OUTPUT]
+            Name opentelemetry
+            Match *
+            Host otel-collector.monitoring.svc
+            Port 4318
+            logs_body_key_attributes true
+            logs_trace_id_message_key trace_id
+            logs_span_id_message_key span_id
+            Retry_Limit no_limits
+            log_level warn
